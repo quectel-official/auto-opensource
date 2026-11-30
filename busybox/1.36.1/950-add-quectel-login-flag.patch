@@ -1,0 +1,45 @@
+--- a/loginutils/login.c
++++ b/loginutils/login.c
+@@ -70,6 +70,8 @@
+ #include "common_bufsiz.h"
+ #include <syslog.h>
+ 
++#include <unistd.h>
++
+ #if ENABLE_SELINUX
+ # include <selinux/selinux.h>  /* for is_selinux_enabled()  */
+ # include <selinux/get_context_list.h> /* for get_default_context() */
+@@ -324,6 +326,22 @@
+ 	}
+ }
+ 
++
++static void quectel_login_create_flag(const char* filename)
++{
++	FILE* quectel_fp = NULL;
++
++	if ((NULL == filename) || (access(filename, F_OK) == 0)) {
++		return;
++	}
++
++	quectel_fp = fopen(filename, "w");
++	if (NULL != quectel_fp) {
++		fclose(quectel_fp);
++	}
++	return;
++}
++
+ static void alarm_handler(int sig UNUSED_PARAM)
+ {
+ 	/* This is the escape hatch! Poor serial line users and the like
+@@ -622,6 +640,10 @@
+ 
+ 	if (pw->pw_uid == 0)
+ 		syslog(LOG_INFO, "ROOT LOGIN%s", fromhost);
++	/* Create flag only for adb shell logins marked by patch 541. */
++	if (is_adb_login == 1) {
++		quectel_login_create_flag("/tmp/shelltmp");
++	}
+ 
+ 	if (ENABLE_FEATURE_CLEAN_UP)
+ 		free(fromhost);

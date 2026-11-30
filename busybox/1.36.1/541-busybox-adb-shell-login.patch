@@ -1,0 +1,45 @@
+--- a/loginutils/login.c	2022-06-29 17:51:48.116246014 +0800
++++ b/loginutils/login.c	2022-06-29 18:05:57.362455583 +0800
+@@ -317,6 +317,7 @@
+ 		LOGIN_OPT_f = (1<<0),
+ 		LOGIN_OPT_h = (1<<1),
+ 		LOGIN_OPT_p = (1<<2),
++		LOGIN_OPT_s = (1<<3),
+ 	};
+ 	char *fromhost;
+ 	char username[USERNAME_SIZE];
+@@ -328,6 +329,7 @@
+ 	char *opt_user = opt_user; /* for compiler */
+ 	char *full_tty;
+ 	char *short_tty;
++	int is_adb_login = 0;
+ 	IF_SELINUX(security_context_t user_sid = NULL;)
+ #if ENABLE_PAM
+ 	int pamret;
+@@ -356,7 +358,10 @@
+ 	bb_daemon_helper(DAEMON_CLOSE_EXTRA_FDS);
+ 
+ 	username[0] = '\0';
+-	opt = getopt32(argv, "f:h:p", &opt_user, &opt_host);
++	opt = getopt32(argv, "f:h:p:s", &opt_user, &opt_host);
++	if (opt & LOGIN_OPT_s) {
++		is_adb_login = 1;
++	}
+ 	if (opt & LOGIN_OPT_f) {
+ 		if (!run_by_root)
+ 			bb_simple_error_msg_and_die("-f is for root only");
+@@ -601,6 +606,15 @@
+ 	 * should we leave SIGINT etc enabled or disabled? */
+ 	signal(SIGINT, SIG_DFL);
+ 
++	if ((is_adb_login == 1) && (access("/tmp/.adb_flag", 0) != 0)) {
++		int tmpfd = creat("/tmp/.adb_flag", 0600);
++		if (tmpfd < 0) {
++			syslog(LOG_ERR, "create adb auth flag failed");
++			return EXIT_FAILURE;
++		}
++		close(tmpfd);
++	}
++
+ 	/* Exec login shell with no additional parameters */
+ 	exec_login_shell(pw->pw_shell);
