@@ -1,1 +1,12 @@
-
+--- a/ip/iproute.c	2024-05-29 20:56:56.687473935 +0800
++++ b/ip/iproute.c	2024-05-29 20:57:32.171838255 +0800
+@@ -1935,7 +1935,7 @@
+ 	new_json_obj(json);
+ 
+ 	if (rtnl_dump_filter_errhndlr(&rth, filter_fn, stdout,
+				      save_route_errhndlr, NULL) < 0) {
+-		fprintf(stderr, "Dump terminated\n");
++		// fprintf(stderr, "Dump terminated\n");
+		delete_json_obj();
+		return -2;
+	}
