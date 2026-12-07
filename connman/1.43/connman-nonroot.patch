@@ -1,0 +1,112 @@
+diff --git a/src/bridge.c b/src/bridge.c
+index df19a6a..b92e2ec 100644
+--- a/src/bridge.c
++++ b/src/bridge.c
+@@ -35,6 +35,8 @@
+ #include <string.h>
+ #include <fcntl.h>
+ #include <linux/if_tun.h>
++#include <unistd.h>
++#include <sys/stat.h>
+ 
+ #include "connman.h"
+ 
+@@ -42,6 +44,8 @@ static int set_forward_delay(const char *name, unsigned int delay)
+ {
+ 	FILE *f;
+ 	char *forward_delay_path;
++	struct stat fileStat;
++	int ret = 0;
+ 
+ 	forward_delay_path =
+ 		g_strdup_printf("/sys/class/net/%s/bridge/forward_delay", name);
+@@ -49,12 +53,39 @@ static int set_forward_delay(const char *name, unsigned int delay)
+ 	if (!forward_delay_path)
+ 		return -ENOMEM;
+ 
++	/* check file exists */
++	while (1) {
++		if (access(forward_delay_path, F_OK) == 0) {
++			DBG("file %s exists", forward_delay_path);
++			break;
++		}
++	}
++
++	/* check file permission */
++	while (1) {
++		ret = stat(forward_delay_path, &fileStat);
++		if (ret < 0) {
++			DBG("get %s stat failed", forward_delay_path);
++			return ret;
++		}
++
++		if (fileStat.st_mode & S_IWOTH) {
++			DBG("get permission successfully");
++			break;
++		} else {
++			DBG("wait for permission");
++			sleep(1);
++		}
++	}
++
+ 	f = fopen(forward_delay_path, "r+");
+ 
+ 	g_free(forward_delay_path);
+ 
+-	if (!f)
++	if (!f) {
++        DBG("open %s failed, err=%d", forward_delay_path, (-errno));
+ 		return -errno;
++    }
+ 
+ 	fprintf(f, "%u", delay);
+ 
+@@ -83,8 +114,10 @@ int __connman_bridge_create(const char *name)
+ 
+ 	err = set_forward_delay(name, 0);
+ 
+-	if (err < 0)
++	if (err < 0) {
++        DBG("create bridge %s failed, err=%d", name, err);
+ 		ioctl(sk, SIOCBRDELBR, name);
++    }
+ 
+ 	close(sk);
+ 
+diff --git a/src/connman-dbus.conf b/src/connman-dbus.conf
+index 98a773e..f3b58ba 100644
+--- a/src/connman-dbus.conf
++++ b/src/connman-dbus.conf
+@@ -1,7 +1,7 @@
+ <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+ <busconfig>
+-    <policy user="root">
++    <policy group="network">
+         <allow own="net.connman"/>
+         <allow send_destination="net.connman"/>
+         <allow send_interface="net.connman.Agent"/>
+diff --git a/src/connman.service.in b/src/connman.service.in
+index 79e75d6..f69c479 100644
+--- a/src/connman.service.in
++++ b/src/connman.service.in
+@@ -9,12 +9,18 @@ Wants=network.target
+ Conflicts=systemd-resolved.service
+ 
+ [Service]
++User=connmand
++Group=network
+ Type=dbus
+ BusName=net.connman
+ Restart=on-failure
++SupplementaryGroups=system
++PermissionsStartOnly=true
++ExecStartPre=/bin/chown root:system /var/lib/
++ExecStartPre=/bin/chmod 775 /var/lib
+ ExecStart=@sbindir@/connmand -n
+ StandardOutput=null
+-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SYS_TIME CAP_SYS_MODULE CAP_SYS_ADMIN
++AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE CAP_NET_RAW CAP_SYS_TIME CAP_SYS_MODULE CAP_SYS_ADMIN
+ ProtectHome=true
+ ProtectSystem=full
+ 
