@@ -1,0 +1,98 @@
+diff --git a/meson.build b/meson.build
+index b283d1e7d4..74ab9e6ce1 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1713,11 +1713,13 @@ else
+                                libbasic_gcrypt]
+ endif
+ 
++liblog = dependency('liblog')
+ exe = executable('systemctl', 'src/systemctl/systemctl.c',
+                  include_directories : includes,
+                  link_with : systemctl_link_with,
+                  dependencies : [threads,
+                                  libcap,
++                                 liblog,
+                                  libselinux,
+                                  libxz,
+                                  liblz4],
+diff --git a/src/core/shutdown.c b/src/core/shutdown.c
+index 7022dcac85..54876722e3 100644
+--- a/src/core/shutdown.c
++++ b/src/core/shutdown.c
+@@ -258,6 +258,7 @@ int main(int argc, char *argv[]) {
+         int cmd, r, umount_log_level = LOG_INFO;
+         static const char* const dirs[] = {SYSTEM_SHUTDOWN_PATH, NULL};
+         char *watchdog_device;
++        usec_t timeout = 180 * USEC_PER_SEC;
+ 
+         /* The log target defaults to console, but the original systemd process will pass its log target in through a
+          * command line argument, which will override this default. Also, ensure we'll never log to the journal or
+@@ -300,8 +301,8 @@ int main(int argc, char *argv[]) {
+         (void) cg_get_root_path(&cgroup);
+         in_container = detect_container() > 0;
+ 
+-        use_watchdog = getenv("WATCHDOG_USEC");
+-        watchdog_device = getenv("WATCHDOG_DEVICE");
++        use_watchdog = true;
++        watchdog_device = "/dev/watchdog";
+         if (watchdog_device) {
+                 r = watchdog_set_device(watchdog_device);
+                 if (r < 0)
+@@ -334,7 +335,9 @@ int main(int argc, char *argv[]) {
+         need_loop_detach = !in_container;
+         need_dm_detach = !in_container;
+         can_initrd = !in_container && !in_initrd() && access("/run/initramfs/shutdown", X_OK) == 0;
+-
++        r = watchdog_set_timeout(&timeout);
++        if (r < 0)
++            log_warning_errno(r, "Failed to open watchdog: %m");
+         /* Unmount all mountpoints, swaps, and loopback devices */
+         for (;;) {
+                 bool changed = false;
+diff --git a/src/systemctl/systemctl.c b/src/systemctl/systemctl.c
+index f072ad0c31..1d16680141 100644
+--- a/src/systemctl/systemctl.c
++++ b/src/systemctl/systemctl.c
+@@ -15,6 +15,7 @@
+ #include <sys/reboot.h>
+ #include <sys/socket.h>
+ #include <unistd.h>
++#include <log/log.h>
+ 
+ #include "sd-bus.h"
+ #include "sd-daemon.h"
+@@ -8387,9 +8388,25 @@ static int logind_schedule_shutdown(void) {
+ #endif
+ }
+ 
++void logged_reboot() {
++    _cleanup_free_ char *comm = NULL, *pcomm = NULL;
++    int log_id_system = 3, sys_log_error = 6;
++    char buf[256] = {0};
++
++    pid_t cpid = getpid();
++    pid_t ppid = getppid();
++    get_process_comm(cpid, &comm);
++    get_process_comm(ppid, &pcomm);
++
++    snprintf(buf,sizeof(buf),"reboot reason: triggered by pid: %u, name: %s, parent_pid: %u, parent_name: %s", cpid, comm, ppid, pcomm);
++    __android_log_buf_write(log_id_system, sys_log_error, "systemd", buf);
++    log_info("reboot reason: triggered by pid: %u, name: %s, parent_pid: %u, parent_name: %s", cpid, comm, ppid, pcomm);
++}
++
+ static int halt_main(void) {
+         int r;
+ 
++        logged_reboot();
+         r = logind_check_inhibitors(arg_action);
+         if (r < 0)
+                 return r;
+@@ -8497,6 +8514,7 @@ int main(int argc, char*argv[]) {
+ 
+         argv_cmdline = argv[0];
+ 
++        log_set_target(LOG_TARGET_KMSG);
+         setlocale(LC_ALL, "");
+         log_parse_environment();
+         log_open();
