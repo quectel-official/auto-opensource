@@ -1,0 +1,13 @@
+Index: b/sysklogd/syslogd.c
+===================================================================
+--- a/sysklogd/syslogd.c
++++ b/sysklogd/syslogd.c
+@@ -868,7 +868,7 @@ static void timestamp_and_log(int pri, c
+ #if ENABLE_FEATURE_IPC_SYSLOG
+ 		if ((option_mask32 & OPT_circularlog) && G.shbuf) {
+ 			log_to_shmem(G.printbuf);
+-			return;
++			//return;
+ 		}
+ #endif
+ 		log_locally(now, G.printbuf, &G.logFile);
