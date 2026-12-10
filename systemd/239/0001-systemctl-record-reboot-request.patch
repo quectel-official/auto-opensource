@@ -1,0 +1,92 @@
+Date: Wed, 03 Dec 2026 10:00:00 +0800
+Subject: [PATCH] systemctl: record shutdown request process information
+
+Port the systemd-250 change to systemd 239. Record reboot,
+poweroff, halt and kexec requests from both the compat entry (halt_main)
+and the systemctl verb handler (start_special).
+
+Record the requested action, requesting process and its direct parent
+(PID and comm) via syslog and attempt to write the same line to /dev/kmsg.
+Requests using --dry-run, a non-system scope or a non-local transport are
+skipped. The message records a request; it does not prove the resulting
+shutdown or reboot succeeded.
+
+---
+ src/systemctl/systemctl.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+diff --git a/src/systemctl/systemctl.c b/src/systemctl/systemctl.c
+index f072ad0c31..03cbbcf37a 100644
+--- a/src/systemctl/systemctl.c
++++ b/src/systemctl/systemctl.c
+@@ -13,6 +13,7 @@
+ #include <sys/prctl.h>
+ #include <sys/reboot.h>
+ #include <sys/socket.h>
++#include <syslog.h>
+ #include <unistd.h>
+ 
+ #include "sd-bus.h"
+@@ -63,6 +64,7 @@
+ #include "special.h"
+ #include "stat-util.h"
+ #include "string-table.h"
++#include "string-util.h"
+ #include "strv.h"
+ #include "terminal-util.h"
+ #include "unit-def.h"
+@@ -3525,6 +3527,32 @@ static int set_exit_code(uint8_t code) {
+         return 0;
+ }
+ 
++static void log_reboot_request(enum action action) {
++        _cleanup_free_ char *comm = NULL, *parent_comm = NULL;
++        pid_t pid, parent_pid;
++        int fd;
++
++        if (arg_dry_run || arg_scope != UNIT_FILE_SYSTEM || arg_transport != BUS_TRANSPORT_LOCAL)
++                return;
++
++        pid = getpid();
++        parent_pid = getppid();
++        (void) get_process_comm(pid, &comm);
++        (void) get_process_comm(parent_pid, &parent_comm);
++
++        openlog("systemctl", LOG_PID, LOG_USER);
++        syslog(LOG_NOTICE, "reboot reason: requested action=%s pid=%ld name=%s parent_pid=%ld parent_name=%s",
++               strna(action_table[action].verb), (long) pid, strna(comm), (long) parent_pid, strna(parent_comm));
++        closelog();
++
++        fd = open("/dev/kmsg", O_WRONLY|O_CLOEXEC|O_NOCTTY);
++        if (fd >= 0) {
++                (void) dprintf(fd, "<5>systemctl: reboot reason: requested action=%s pid=%ld name=%s parent_pid=%ld parent_name=%s\n",
++                               strna(action_table[action].verb), (long) pid, strna(comm), (long) parent_pid, strna(parent_comm));
++                (void) close(fd);
++        }
++}
++
+ static int start_special(int argc, char *argv[], void *userdata) {
+         enum action a;
+         int r;
+@@ -3548,6 +3576,9 @@ static int start_special(int argc, char *argv[], void *userdata) {
+         if (r < 0)
+                 return r;
+ 
++        if (IN_SET(a, ACTION_REBOOT, ACTION_POWEROFF, ACTION_HALT, ACTION_KEXEC))
++                log_reboot_request(a);
++
+         if (a == ACTION_REBOOT && argc > 1) {
+                 r = update_reboot_parameter_and_warn(argv[1]);
+                 if (r < 0)
+@@ -8394,6 +8425,9 @@ static int halt_main(void) {
+         if (r < 0)
+                 return r;
+ 
++        if (IN_SET(arg_action, ACTION_REBOOT, ACTION_POWEROFF, ACTION_HALT))
++                log_reboot_request(arg_action);
++
+         if (arg_when > 0)
+                 return logind_schedule_shutdown();
+ 
+-- 
+2.34.1
