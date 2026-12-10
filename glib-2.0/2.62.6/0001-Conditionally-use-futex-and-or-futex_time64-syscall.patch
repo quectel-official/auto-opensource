@@ -1,1 +1,25 @@
+From 9b8710444127470570c5405afb0ae73d61310009 Mon Sep 17 00:00:00 2001
+From: Ned Wang <ned.wang@quectel.com>
+Date: Mon, 11 May 2026 02:41:15 +0000
+Subject: [PATCH] Conditionally use futex and/or futex_time64 syscall
 
+---
+ glib/gthread-posix.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/glib/gthread-posix.c b/glib/gthread-posix.c
+index 5a30b6d..41a187f 100644
+--- a/glib/gthread-posix.c
++++ b/glib/gthread-posix.c
+@@ -1467,7 +1467,11 @@ g_cond_wait_until (GCond  *cond,
+ 
+   sampled = cond->i[0];
+   g_mutex_unlock (mutex);
++#if _TIME_BITS == 64
++  res = syscall (__NR_futex_time64, &cond->i[0], (gsize) FUTEX_WAIT_PRIVATE, (gsize) sampled, &span);
++#else
+   res = syscall (__NR_futex, &cond->i[0], (gsize) FUTEX_WAIT_PRIVATE, (gsize) sampled, &span);
++#endif
+   success = (res < 0 && errno == ETIMEDOUT) ? FALSE : TRUE;
+   g_mutex_lock (mutex);
+ 
