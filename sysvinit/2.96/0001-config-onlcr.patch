@@ -1,0 +1,14 @@
+--- a/rc	2025-11-18 08:51:14.360699645 +0000
++++ b/rc	2025-11-18 08:50:47.721306960 +0000
+@@ -63,7 +63,10 @@
+   trap ":" INT QUIT TSTP
+
+   # Set onlcr to avoid staircase effect.
+-  stty onlcr 0>&1
++  if [ "$runlevel" = S ]
++  then
++    stty onlcr 0>&1
++  fi
+
+   # Limit stack size for startup scripts
+   [ "$STACK_SIZE" == "" ] || ulimit -S -s $STACK_SIZE
