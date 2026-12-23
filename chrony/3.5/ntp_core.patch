@@ -1,0 +1,10 @@
+--- chrony-3.5/ntp_core.c	2019-05-10 18:22:57.000000000 +0800
++++ chrony-3.5/ntp_corb.c	2024-04-07 17:00:10.295375992 +0800
+@@ -1118,6 +1118,7 @@ transmit_packet(NTP_Mode my_mode, /* The
+                                &message.originate_ts, local_ntp_tx));
+
+   ret = NIO_SendPacket(&message, where_to, from, length, local_tx != NULL);
++  LOG(LOGS_INFO, "[quectel debug] ntp sendpacket from %s to %s time %x.%x (%s)", UTI_IPToString(&from->ip_addr),UTI_IPToString(&where_to->ip_addr),message.transmit_ts.hi,message.transmit_ts.lo,UTI_Ntp64ToString(&message.transmit_ts));
+
+   if (local_tx) {
+     local_tx->ts = local_transmit;
